@@ -1,0 +1,169 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+@import "leaflet/dist/leaflet.css";
+
+@theme {
+  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    scroll-behavior: smooth;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Custom Leaflet observatory refinements */
+.leaflet-container {
+  font-family: var(--font-sans) !important;
+  background-color: #f1f5f9;
+}
+
+.dark .leaflet-container {
+  background-color: #0b1120;
+}
+
+.leaflet-tooltip.observatory-tooltip {
+  background-color: rgba(255, 255, 255, 0.96);
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  color: #0f172a;
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.12);
+  padding: 6px 10px;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.dark .leaflet-tooltip.observatory-tooltip {
+  background-color: rgba(15, 23, 42, 0.96);
+  border: 1px solid #334155;
+  color: #f1f5f9;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
+}
+
+.leaflet-tooltip.observatory-tooltip::before {
+  display: none;
+}
+
+.leaflet-control-zoom {
+  border: 1px solid #cbd5e1 !important;
+  box-shadow: none !important;
+  border-radius: 6px !important;
+  overflow: hidden;
+}
+
+.dark .leaflet-control-zoom {
+  border-color: #334155 !important;
+}
+
+.leaflet-control-zoom a {
+  background-color: #ffffff !important;
+  color: #0f172a !important;
+  border-bottom: 1px solid #e2e8f0 !important;
+  width: 30px !important;
+  height: 30px !important;
+  line-height: 30px !important;
+}
+
+.dark .leaflet-control-zoom a {
+  background-color: #111827 !important;
+  color: #f1f5f9 !important;
+  border-bottom-color: #1f2937 !important;
+}
+
+.leaflet-control-zoom a:hover {
+  background-color: #f1f5f9 !important;
+}
+
+.dark .leaflet-control-zoom a:hover {
+  background-color: #1f2937 !important;
+}
+
+.leaflet-control-attribution {
+  font-size: 10px !important;
+  background: rgba(255, 255, 255, 0.78) !important;
+  color: #475569 !important;
+}
+
+.dark .leaflet-control-attribution {
+  background: rgba(15, 23, 42, 0.78) !important;
+  color: #94a3b8 !important;
+}
+
+.dark .leaflet-control-attribution a {
+  color: #93c5fd !important;
+}
+
+/* Seismic wave ring animation (compositor-only transform + opacity) */
+@keyframes seismicWaveExpand {
+  0% {
+    transform: translate(-50%, -50%) scale(0.18);
+    opacity: 0.9;
+  }
+  70% {
+    opacity: 0.35;
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(1);
+    opacity: 0;
+  }
+}
+
+.seismic-wave-ring {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 100%;
+  height: 100%;
+  border-radius: 9999px;
+  pointer-events: none;
+  animation: seismicWaveExpand 2.4s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+  will-change: transform, opacity;
+}
+
+.seismic-wave-ring-delay {
+  animation-delay: 0.8s;
+}
+
+.seismic-wave-ring-delay-2 {
+  animation-delay: 1.6s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .seismic-wave-ring {
+    animation: none;
+    transform: translate(-50%, -50%) scale(0.7);
+    opacity: 0.45;
+  }
+}
+
+/* Range scrubber styling */
+input[type="range"].seismic-scrubber {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 4px;
+  border-radius: 9999px;
+  outline: none;
+}
+
+input[type="range"].seismic-scrubber::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 9999px;
+  background: #1d4ed8;
+  border: 2px solid #ffffff;
+  cursor: pointer;
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.25);
+}
+
+.dark input[type="range"].seismic-scrubber::-webkit-slider-thumb {
+  background: #3b82f6;
+  border-color: #0f172a;
+}

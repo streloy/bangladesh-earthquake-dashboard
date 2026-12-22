@@ -1,0 +1,6 @@
+{
+  "name": "Bengal Seismic Observatory",
+  "description": "Interactive earthquake monitoring dashboard using live Bangladesh Meteorological Department seismic bulletins and 544 Bangladesh upazila boundaries for animated spatial distribution, magnitude trends, and depth analysis.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,473 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Bengal Seismic Observatory</title>
+    <meta
+      name="description"
+      content="Interactive earthquake monitoring dashboard using live Bangladesh Meteorological Department seismic bulletins and 544 Bangladesh upazila boundaries, built with pure HTML, jQuery, Leaflet, and Chart.js."
+    />
+    <meta property="og:title" content="Bengal Seismic Observatory" />
+    <meta
+      property="og:description"
+      content="Animated seismic map, Bangladesh upazila felt-area choropleth, magnitude trend charts, and epicenter depth analysis built with pure HTML and jQuery."
+    />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/vendor/leaflet.css" />
+    <link rel="stylesheet" href="/vendor/maplibre-gl.css" />
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <!-- Top Navigation Bar (Strict 3-Zone Contract) -->
+    <header class="site-header">
+      <div class="container header-inner">
+        <a href="#overview" class="brand-wordmark">Bengal Seismic</a>
+
+        <nav class="nav-links" aria-label="Primary navigation">
+          <a href="#overview">Overview</a>
+          <a href="#spatial-map">Spatial Map</a>
+          <a href="#trends">Trends</a>
+          <a href="#events">Events</a>
+        </nav>
+
+        <button type="button" id="btn-export-csv" class="btn btn-primary" disabled>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+            <polyline points="7 10 12 15 17 10" />
+            <line x1="12" y1="15" x2="12" y2="3" />
+          </svg>
+          Export CSV
+        </button>
+      </div>
+    </header>
+
+    <main class="container main-content">
+      <!-- Overview & KPI Strip -->
+      <section id="overview" class="overview-section">
+        <div class="hero-row">
+          <div>
+            <h1 class="hero-title">Bangladesh Earthquake &amp; Upazila Impact Observatory</h1>
+            <p class="hero-subtitle">
+              Live seismic bulletins from Bangladesh Meteorological Department paired with 544 administrative upazila polygons for felt-area intensity modeling, magnitude trends, and depth analysis.
+            </p>
+          </div>
+
+          <div class="hero-actions">
+            <button type="button" id="btn-refresh" class="btn">
+              <svg id="refresh-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" />
+                <path d="M21 3v5h-5" />
+              </svg>
+              Refresh Feed
+            </button>
+            <button type="button" id="btn-theme" class="btn" aria-label="Toggle color theme">
+              <span id="theme-icon" aria-hidden="true"></span>
+              <span id="theme-label">Dark Mode</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- KPI Loading Skeleton -->
+        <div id="kpi-loading" class="kpi-grid" aria-label="Loading summary metrics">
+          <div class="kpi-skeleton"></div>
+          <div class="kpi-skeleton"></div>
+          <div class="kpi-skeleton"></div>
+          <div class="kpi-skeleton"></div>
+        </div>
+
+        <!-- Error State -->
+        <div id="error-banner" class="error-banner hidden" role="alert">
+          <span id="error-text">Unable to load live seismic bulletins.</span>
+          <button type="button" id="btn-retry" class="btn btn-primary">Retry</button>
+        </div>
+
+        <!-- Populated KPI Strip -->
+        <div id="kpi-grid" class="kpi-grid hidden">
+          <div class="kpi-card">
+            <div class="kpi-label">Recorded Bulletins</div>
+            <div class="kpi-value" id="kpi-total">0</div>
+            <div class="kpi-meta mono" id="kpi-total-meta">—</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Peak Magnitude</div>
+            <div class="kpi-value kpi-value-peak" id="kpi-peak">M0.0</div>
+            <div class="kpi-meta" id="kpi-peak-meta">—</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">30-Day Bulletin Window</div>
+            <div class="kpi-value"><span id="kpi-last30">0</span><span class="unit">events</span></div>
+            <div class="kpi-meta mono" id="kpi-last30-meta">—</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Mean Magnitude</div>
+            <div class="kpi-value" id="kpi-avg">M0.00</div>
+            <div class="kpi-meta mono" id="kpi-avg-meta">—</div>
+          </div>
+        </div>
+
+        <!-- Global Interactive Filter Strip -->
+        <div class="filter-strip">
+          <div class="filter-groups">
+            <div class="filter-group">
+              <span class="filter-label">Magnitude:</span>
+              <div class="segmented" id="mag-filter-group" role="group" aria-label="Filter by magnitude">
+                <button type="button" class="active mono" data-mag="all">All</button>
+                <button type="button" class="mono" data-mag="lt4">&lt; 4.0</button>
+                <button type="button" class="mono" data-mag="gte4">4.0+</button>
+                <button type="button" class="mono" data-mag="gte5">5.0+</button>
+                <button type="button" class="mono" data-mag="gte6">6.0+</button>
+              </div>
+            </div>
+
+            <div class="filter-group">
+              <span class="filter-label">Scope:</span>
+              <div class="segmented" id="scope-filter-group" role="group" aria-label="Filter by geographic scope">
+                <button type="button" class="active" data-scope="all">All Regional</button>
+                <button type="button" data-scope="bangladesh">Bangladesh Only</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="filter-status">
+            <span class="mono" id="filter-count">0 of 0 events shown</span>
+            <button type="button" id="btn-clear-filters" class="btn-link hidden">Clear filters</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Animated Spatial Distribution Map -->
+      <section id="spatial-map" class="panel" aria-label="Animated Seismic Map and Bangladesh Upazila Spatial Distribution">
+        <div class="panel-header">
+          <div class="panel-title-wrap">
+            <h2 class="panel-title">Spatial Distribution &amp; Felt Area Map</h2>
+            <span class="panel-sub" id="upazila-count-label">Loading boundaries…</span>
+          </div>
+
+          <div class="panel-toolbar">
+            <div class="segmented" id="choropleth-mode-group" role="group" aria-label="Map shading mode">
+              <button type="button" class="active" data-mode="impact">Event Felt Area</button>
+              <button type="button" data-mode="cumulative">Cumulative Exposure</button>
+            </div>
+
+            <button type="button" id="toggle-upazilas" class="btn btn-toggle active">Upazilas</button>
+            <button type="button" id="toggle-waves" class="btn btn-toggle active">Wave Rings</button>
+            <button type="button" id="toggle-line" class="btn btn-toggle active">Bearing Line</button>
+            <button type="button" id="toggle-epicenters" class="btn btn-toggle active">Epicenters</button>
+            <button type="button" id="btn-reset-map" class="btn">Reset View</button>
+          </div>
+        </div>
+
+        <div class="map-stage">
+          <div id="seismic-map"></div>
+
+          <!-- Active Event Overlay -->
+          <div id="event-readout" class="map-overlay event-readout hidden">
+            <div class="readout-top">
+              <div class="readout-mag" id="readout-mag">M0.0</div>
+              <div class="readout-cat" id="readout-cat">—</div>
+            </div>
+            <div class="readout-loc" id="readout-loc">—</div>
+            <div class="readout-meta" id="readout-meta"></div>
+            <button type="button" id="btn-readout-inspect" class="btn btn-primary readout-btn">
+              Inspect Depth &amp; Epicenter
+            </button>
+          </div>
+
+          <!-- Clicked Upazila Inspector Overlay -->
+          <div id="upazila-inspector" class="map-overlay upazila-inspector hidden">
+            <div class="inspector-head">
+              <div>
+                <div class="inspector-name" id="insp-name">—</div>
+                <div class="inspector-sub" id="insp-sub">—</div>
+              </div>
+              <button type="button" id="btn-insp-close" class="inspector-close" aria-label="Close upazila summary">&times;</button>
+            </div>
+            <div class="inspector-stats" id="insp-stats"></div>
+          </div>
+
+          <!-- Legend -->
+          <div id="map-legend" class="map-overlay map-legend"></div>
+        </div>
+
+        <!-- Animated Timeline Playback Strip -->
+        <div class="playback-bar">
+          <div class="playback-controls">
+            <button type="button" id="btn-prev" class="btn btn-icon" aria-label="Previous event" title="Previous event">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="15 18 9 12 15 6" />
+              </svg>
+            </button>
+            <button type="button" id="btn-play" class="btn btn-accent">
+              <span id="play-icon" aria-hidden="true"></span>
+              <span id="play-label">Play Timeline</span>
+            </button>
+            <button type="button" id="btn-next" class="btn btn-icon" aria-label="Next event" title="Next event">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="9 18 15 12 9 6" />
+              </svg>
+            </button>
+            <button type="button" id="btn-restart" class="btn btn-icon" aria-label="Restart timeline" title="Restart timeline from earliest filtered event">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="1 4 1 10 7 10" />
+                <path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10" />
+              </svg>
+            </button>
+          </div>
+
+          <div class="scrubber-wrap">
+            <span class="scrubber-date" id="scrub-start">—</span>
+            <input type="range" id="timeline-scrubber" class="seismic-scrubber" min="0" max="0" value="0" aria-label="Earthquake timeline scrubber" />
+            <span class="scrubber-date" id="scrub-end">—</span>
+          </div>
+
+          <div class="playback-right">
+            <span class="playback-counter" id="playback-counter">0/0</span>
+            <div class="segmented segmented-compact" id="speed-group" role="group" aria-label="Playback speed">
+              <button type="button" class="mono" data-speed="0.5">0.5×</button>
+              <button type="button" class="active mono" data-speed="1">1×</button>
+              <button type="button" class="mono" data-speed="2">2×</button>
+              <button type="button" class="mono" data-speed="4">4×</button>
+            </div>
+            <label class="trail-check">
+              <input type="checkbox" id="chk-trail-only" />
+              Trail only
+            </label>
+          </div>
+        </div>
+      </section>
+
+      <!-- Interactive Chart.js Analytics -->
+      <section id="trends" class="charts-stack">
+        <!-- Primary Magnitude Trend Timeseries -->
+        <div class="panel">
+          <div class="panel-header">
+            <div>
+              <h2 class="panel-title">Magnitude Trends Over Time</h2>
+              <p class="panel-sub mono" id="trend-summary">—</p>
+            </div>
+
+            <div class="segmented" id="trend-range-group" role="group" aria-label="Trend time window">
+              <button type="button" class="active" data-range="30d">Last 30 Days</button>
+              <button type="button" data-range="90d">90 Days</button>
+              <button type="button" data-range="1y">1 Year</button>
+              <button type="button" data-range="all">All Data</button>
+            </div>
+          </div>
+
+          <div class="panel-body">
+            <div class="chart-canvas-wrap">
+              <canvas id="chart-trend"></canvas>
+              <div id="trend-empty" class="chart-empty hidden">
+                No earthquake bulletins recorded in this window. Try expanding to 90 Days or 1 Year.
+              </div>
+            </div>
+            <div class="chart-footer-note">
+              <span>Click any bar or data point to inspect epicenter coordinates and focal depth.</span>
+              <div style="display:flex;align-items:center;gap:14px;">
+                <span class="chart-legend-inline"><span class="line-sample"></span>3-event rolling mean</span>
+                <button type="button" id="btn-expand-90d" class="btn-link hidden">Expand to 90 days →</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Secondary Pair -->
+        <div class="charts-grid-2">
+          <div class="panel">
+            <div class="panel-header">
+              <div>
+                <h3 class="panel-title">Monthly Activity &amp; Peak Magnitude</h3>
+                <p class="panel-sub">Event count per month (bars) paired with peak recorded magnitude (line)</p>
+              </div>
+            </div>
+            <div class="panel-body">
+              <div class="chart-canvas-wrap chart-canvas-wrap-sm">
+                <canvas id="chart-monthly"></canvas>
+              </div>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-header">
+              <div>
+                <h3 class="panel-title">Event Breakdown</h3>
+                <p class="panel-sub" id="breakdown-sub">Distribution across normalized Richter/Mw classes</p>
+              </div>
+              <div class="segmented" id="breakdown-group" role="group" aria-label="Breakdown dimension">
+                <button type="button" class="active" data-view="category">Magnitude</button>
+                <button type="button" data-view="region">Region</button>
+              </div>
+            </div>
+            <div class="panel-body">
+              <div class="chart-canvas-wrap chart-canvas-wrap-sm">
+                <canvas id="chart-breakdown"></canvas>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Searchable, Sortable Earthquake Catalog Table -->
+      <section id="events" class="panel">
+        <div class="panel-header">
+          <div>
+            <h2 class="panel-title">Seismic Bulletin Catalog</h2>
+            <p class="panel-sub mono" id="table-summary">Showing 0 recorded events · Click any row for depth &amp; epicenter analysis</p>
+          </div>
+
+          <div class="search-wrap">
+            <span class="search-icon" aria-hidden="true">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="11" cy="11" r="8" />
+                <line x1="21" y1="21" x2="16.65" y2="16.65" />
+              </svg>
+            </span>
+            <input type="text" id="table-search" class="search-input" placeholder="Search location, region, ID…" aria-label="Search earthquakes" />
+          </div>
+        </div>
+
+        <div class="table-scroll">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th><button type="button" class="sort-btn" data-sort="timestampMs">Origin Time (BST) <span class="sort-arrow">↓</span></button></th>
+                <th class="align-right"><button type="button" class="sort-btn" data-sort="magnitude">Magnitude <span class="sort-arrow"></span></button></th>
+                <th><button type="button" class="sort-btn" data-sort="location">Epicenter Location <span class="sort-arrow"></span></button></th>
+                <th>Coordinates</th>
+                <th class="align-right"><button type="button" class="sort-btn" data-sort="distanceKm">Distance from Dhaka <span class="sort-arrow"></span></button></th>
+                <th>Classification</th>
+                <th class="align-right">Map</th>
+              </tr>
+            </thead>
+            <tbody id="table-body"></tbody>
+          </table>
+        </div>
+
+        <div class="pagination-bar">
+          <span class="mono" id="page-info">Page 1 of 1 (0 records)</span>
+          <div class="pagination-btns">
+            <button type="button" id="btn-page-prev" class="btn btn-sm" disabled>← Prev</button>
+            <button type="button" id="btn-page-next" class="btn btn-sm" disabled>Next →</button>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container footer-inner">
+        <div>Bengal Seismic Observatory · Primary data from Bangladesh Meteorological Department (BMD)</div>
+        <div id="footer-source">Upazila boundaries: DLS GeoJSON (544 features) · Depth cross-check: USGS ComCat</div>
+      </div>
+    </footer>
+
+    <!-- Detailed Earthquake Analysis Modal -->
+    <div id="detail-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+      <div class="modal-dialog" id="modal-dialog">
+        <div class="modal-header">
+          <div>
+            <div class="modal-mag-row">
+              <span class="modal-mag" id="modal-mag">M0.0</span>
+              <span class="modal-cat" id="modal-cat">—</span>
+            </div>
+            <h2 class="modal-title" id="modal-title">—</h2>
+            <p class="modal-time" id="modal-time">—</p>
+          </div>
+          <button type="button" id="btn-modal-close" class="modal-close-btn" aria-label="Close earthquake detail modal">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <line x1="18" y1="6" x2="6" y2="18" />
+              <line x1="6" y1="6" x2="18" y2="18" />
+            </svg>
+          </button>
+        </div>
+
+        <div class="modal-body">
+          <div class="modal-metrics">
+            <div>
+              <div class="metric-label">Epicenter (Decimal)</div>
+              <div class="metric-val metric-val-sm" id="modal-lat">—</div>
+              <div class="metric-val metric-val-sm" id="modal-lon">—</div>
+              <div class="metric-sub mono" id="modal-dms">—</div>
+            </div>
+            <div>
+              <div class="metric-label">From Dhaka BMD</div>
+              <div class="metric-val" id="modal-dist">—</div>
+              <div class="metric-sub mono" id="modal-bearing">—</div>
+            </div>
+            <div>
+              <div class="metric-label">Focal Depth</div>
+              <div class="metric-val" id="modal-depth">—</div>
+              <div class="metric-sub" id="modal-depth-source">—</div>
+            </div>
+            <div>
+              <div class="metric-label">Seismic Energy</div>
+              <div class="metric-val metric-val-sm" id="modal-energy-tnt">—</div>
+              <div class="metric-sub mono" id="modal-energy-j">—</div>
+            </div>
+          </div>
+
+          <div>
+            <div class="modal-section-head">
+              <div>
+                <h3 class="modal-section-title">Depth &amp; Tectonic Cross-Section Analysis</h3>
+                <p class="modal-section-sub" id="modal-tectonic-sub">—</p>
+              </div>
+              <a id="modal-usgs-link" class="usgs-link hidden" target="_blank" rel="noopener noreferrer">
+                <span id="modal-usgs-label">USGS Record</span>
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
+                  <polyline points="15 3 21 3 21 9" />
+                  <line x1="10" y1="14" x2="21" y2="3" />
+                </svg>
+              </a>
+            </div>
+            <div class="depth-svg-wrap" id="modal-depth-svg"></div>
+            <p class="modal-note" id="modal-depth-note">—</p>
+          </div>
+
+          <div>
+            <h3 class="modal-section-title" style="margin-bottom:8px;">Closest Bangladesh Upazilas &amp; Estimated Felt Intensity</h3>
+            <div class="modal-table-wrap">
+              <table class="modal-table">
+                <thead>
+                  <tr>
+                    <th>Upazila</th>
+                    <th>Division</th>
+                    <th style="text-align:right;">Distance</th>
+                    <th>Est. MMI</th>
+                    <th>Expected Sensation</th>
+                  </tr>
+                </thead>
+                <tbody id="modal-upazila-body"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="modal-footer">
+            <div>
+              <div id="modal-officer">—</div>
+              <div class="mono" style="margin-top:2px;font-size:11px;" id="modal-report-meta">—</div>
+            </div>
+            <button type="button" id="btn-modal-locate" class="btn btn-accent">
+              Focus on Map &amp; Animate
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Local Self-Contained Libraries (jQuery, Leaflet, Chart.js, MapLibre GL Vector Tiles) -->
+    <script src="/vendor/jquery.min.js"></script>
+    <script src="/vendor/leaflet.js"></script>
+    <script src="/vendor/chart.umd.js"></script>
+    <script src="/app.js"></script>
+    <script src="/vendor/maplibre-loader.js" defer></script>
+  </body>
+</html>
