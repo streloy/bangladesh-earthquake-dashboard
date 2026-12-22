@@ -4,6 +4,24 @@ An interactive earthquake monitoring dashboard for Bangladesh and the surroundin
 
 Built with **pure HTML, Bootstrap 5, jQuery, LeafletJS (with MapLibre GL vector tiles), and HighchartsJS** — no React, no Tailwind, and no custom stylesheet.
 
+## Preview
+
+![Bengal Seismic Observatory animated walkthrough](docs/screenshots/demo.gif)
+
+## Screenshots
+
+| Overview & KPIs | Cumulative Exposure Choropleth |
+| :---: | :---: |
+| ![Overview dashboard with live KPI cards and felt-area map](docs/screenshots/overview-map.png) | ![Cumulative seismic felt exposure across 544 Bangladesh upazilas](docs/screenshots/cumulative-map.png) |
+
+| Dark Mode (Event Felt Area) | Magnitude Trend & Breakdown Charts |
+| :---: | :---: |
+| ![Dark mode map with estimated MMI felt-area intensity](docs/screenshots/dark-mode.png) | ![HighchartsJS magnitude trend, monthly activity, and breakdown charts](docs/screenshots/charts-trends.png) |
+
+| Epicenter & Focal Depth Analysis Modal |
+| :---: |
+| ![Bootstrap 5 detail modal with USGS focal depth match and SVG tectonic cross-section](docs/screenshots/detail-modal.png) |
+
 ## Features
 
 - **Animated Spatial Distribution Map (LeafletJS)**
@@ -97,6 +115,8 @@ When running through `server.ts`:
 
 ```text
 .
+├── docs/
+│   └── screenshots/                  # README animated preview GIF and UI screenshots
 ├── index.html                        # Root entry point (redirects to public/index.html on file://)
 ├── public/
 │   ├── index.html                    # Standalone pure-Bootstrap dashboard page
@@ -104,7 +124,7 @@ When running through `server.ts`:
 │   ├── data/
 │   │   ├── earthquakes-fallback.js   # Bundled BMD snapshot for offline fallback
 │   │   └── upazilaShape.js           # Bundled 544-feature Bangladesh upazila GeoJSON
-│   └── vendor/                       # Local Bootstrap, jQuery, Leaflet, Highcharts & MapLibre assets
+│   └── vendor/                       # Local Bootstrap, jQuery, Leaflet (+ icons), Highcharts & MapLibre assets
 ├── server.ts                         # Express proxy & static server (port 3000)
 ├── vite.config.ts                    # Vite build configuration
 ├── tsconfig.json                     # TypeScript configuration
