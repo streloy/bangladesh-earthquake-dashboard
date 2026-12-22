@@ -1,14 +1,19 @@
 (function () {
   'use strict';
+  // Browsers restrict ES module dynamic import() over file:// — keep raster/Esri/OSM basemaps in direct file mode
+  if (window.location.protocol === 'file:') {
+    return;
+  }
   try {
-    import('/vendor/maplibre-gl.mjs')
+    var baseUrl = new URL('./', (document.currentScript && document.currentScript.src) || window.location.href);
+    import(new URL('maplibre-gl.mjs', baseUrl).toString())
       .then(function (maplibregl) {
         if (typeof maplibregl.setWorkerUrl === 'function') {
-          maplibregl.setWorkerUrl('/vendor/maplibre-gl-worker.mjs');
+          maplibregl.setWorkerUrl(new URL('maplibre-gl-worker.mjs', baseUrl).toString());
         }
         window.maplibregl = maplibregl;
         var script = document.createElement('script');
-        script.src = '/vendor/leaflet-maplibre-gl.js';
+        script.src = new URL('leaflet-maplibre-gl.js', baseUrl).toString();
         script.async = true;
         script.onload = function () {
           window.dispatchEvent(new CustomEvent('maplibre:ready'));

@@ -1,6 +1,6 @@
 {
   "name": "Bengal Seismic Observatory",
-  "description": "Interactive earthquake monitoring dashboard using live Bangladesh Meteorological Department seismic bulletins and 544 Bangladesh upazila boundaries for animated spatial distribution, magnitude trends, and depth analysis.",
+  "description": "Interactive earthquake monitoring dashboard built with pure HTML, jQuery, LeafletJS (with vector tile basemaps & layer control), and HighchartsJS using live Bangladesh Meteorological Department bulletins and 544 Bangladesh upazila boundaries.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

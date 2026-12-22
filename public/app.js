@@ -1,4 +1,4 @@
-/* global $, L, Chart */
+/* global $, L, Highcharts, bootstrap */
 (function () {
   'use strict';
 
@@ -92,6 +92,9 @@
   var breakdownChart = null;
   var trendPoints = [];
   var depthRequestToken = 0;
+  var detailModalInstance = null;
+  var waveAnimRaf = null;
+  var waveRings = [];
 
   // ---------------------------------------------------------------------------
   // Geophysical & Parsing Utilities
@@ -450,7 +453,9 @@
   // ---------------------------------------------------------------------------
   function applyTheme(dark) {
     state.isDark = !!dark;
-    $('html').toggleClass('dark', state.isDark);
+    document.documentElement.setAttribute('data-bs-theme', state.isDark ? 'dark' : 'light');
+    $('#events thead').toggleClass('table-dark', state.isDark).toggleClass('table-light', !state.isDark);
+    $('#btn-export-csv').toggleClass('btn-light', state.isDark).toggleClass('btn-dark', !state.isDark);
     try {
       window.localStorage.setItem('bso-theme', state.isDark ? 'dark' : 'light');
     } catch (_e) { /* ignore */ }
@@ -477,7 +482,7 @@
     var list = state.filteredEvents;
     $('#filter-count').text(list.length + ' of ' + state.allEvents.length + ' events shown');
     var hasFilters = state.magFilter !== 'all' || state.scopeFilter !== 'all' || state.searchQuery.trim() !== '';
-    $('#btn-clear-filters').toggleClass('hidden', !hasFilters);
+    $('#btn-clear-filters').toggleClass('d-none', !hasFilters);
     $('#btn-export-csv').prop('disabled', list.length === 0);
 
     if (list.length === 0) {
@@ -571,6 +576,7 @@
       return {
         style: styleUrl,
         interactive: false,
+        className: 'pe-none',
         attribution: '&copy; OpenFreeMap &copy; OpenMapTiles &copy; OpenStreetMap'
       };
     };
@@ -582,16 +588,24 @@
     };
   }
 
+  function disableVectorPointerEvents(layer) {
+    if (layer && typeof layer.getContainer === 'function') {
+      var c = layer.getContainer();
+      if (c && c.classList) c.classList.add('pe-none');
+    }
+  }
+
   function decorateLayerControl() {
     if (!layerControl) return;
     var container = layerControl.getContainer();
     if (!container) return;
     var baseList = container.querySelector('.leaflet-control-layers-base');
-    if (baseList && !baseList.querySelector('.leaflet-control-layers-section-label')) {
+    if (baseList && !baseList.querySelector('[data-section-label]')) {
       var labels = Array.prototype.slice.call(baseList.querySelectorAll('label'));
       if (labels.length > 0 && vectorEnabled) {
         var vHeading = document.createElement('div');
-        vHeading.className = 'leaflet-control-layers-section-label';
+        vHeading.setAttribute('data-section-label', '1');
+        vHeading.className = 'small fw-semibold text-uppercase text-body-secondary mt-1 mb-1';
         vHeading.textContent = 'Vector Tile Basemaps';
         baseList.insertBefore(vHeading, labels[0]);
 
@@ -600,22 +614,24 @@
         });
         if (firstRaster) {
           var rHeading = document.createElement('div');
-          rHeading.className = 'leaflet-control-layers-section-label';
-          rHeading.style.marginTop = '8px';
+          rHeading.setAttribute('data-section-label', '1');
+          rHeading.className = 'small fw-semibold text-uppercase text-body-secondary mt-2 mb-1';
           rHeading.textContent = 'Satellite & Reference';
           baseList.insertBefore(rHeading, firstRaster);
         }
       } else if (labels.length > 0) {
         var h = document.createElement('div');
-        h.className = 'leaflet-control-layers-section-label';
+        h.setAttribute('data-section-label', '1');
+        h.className = 'small fw-semibold text-uppercase text-body-secondary mt-1 mb-1';
         h.textContent = 'Basemaps';
         baseList.insertBefore(h, labels[0]);
       }
     }
     var overlayList = container.querySelector('.leaflet-control-layers-overlays');
-    if (overlayList && !overlayList.querySelector('.leaflet-control-layers-section-label')) {
+    if (overlayList && !overlayList.querySelector('[data-section-label]')) {
       var oHeading = document.createElement('div');
-      oHeading.className = 'leaflet-control-layers-section-label';
+      oHeading.setAttribute('data-section-label', '1');
+      oHeading.className = 'small fw-semibold text-uppercase text-body-secondary mt-1 mb-1';
       oHeading.textContent = 'Overlays';
       overlayList.insertBefore(oHeading, overlayList.firstChild);
     }
@@ -629,6 +645,7 @@
     tileLayer = baseLayersMap[name];
     activeBaseName = name;
     tileLayer.addTo(map);
+    disableVectorPointerEvents(tileLayer);
     if (typeof tileLayer.bringToBack === 'function') {
       tileLayer.bringToBack();
     }
@@ -727,6 +744,7 @@
       tileLayer = e.layer;
       activeBaseName = e.name;
       userPickedBase = true;
+      disableVectorPointerEvents(tileLayer);
       if (typeof tileLayer.bringToBack === 'function') {
         tileLayer.bringToBack();
       }
@@ -854,9 +872,7 @@
 
           var ev = getActiveEvent();
           var stat = document.createElement('div');
-          stat.style.marginTop = '3px';
-          stat.style.fontFamily = 'JetBrains Mono, monospace';
-          stat.style.fontSize = '11px';
+          stat.className = 'font-monospace mt-1 small';
 
           if (state.choroplethMode === 'cumulative') {
             stat.textContent = 'Felt events (MMI ≥ III): ' + (state.cumulativeCounts.get(pcod) || 0);
@@ -867,7 +883,7 @@
           }
           box.appendChild(stat);
           return box;
-        }, { sticky: true, className: 'obs-tooltip' });
+        }, { sticky: true });
 
         fLayer.on({
           click: function () {
@@ -923,20 +939,16 @@
         box.appendChild(loc);
 
         var dt = document.createElement('div');
-        dt.style.fontFamily = 'JetBrains Mono, monospace';
-        dt.style.fontSize = '11px';
-        dt.style.opacity = '0.78';
+        dt.className = 'font-monospace small text-body-secondary';
         dt.textContent = ev.dateTimeBst + ' BST · ' + ev.distanceKm + ' km ' + ev.direction;
         box.appendChild(dt);
 
         var hint = document.createElement('div');
-        hint.style.fontSize = '10px';
-        hint.style.marginTop = '2px';
-        hint.style.opacity = '0.65';
+        hint.className = 'small text-body-secondary mt-1';
         hint.textContent = 'Click for depth & epicenter analysis';
         box.appendChild(hint);
         return box;
-      }, { className: 'obs-tooltip', direction: 'top', offset: [0, -6] });
+      }, { direction: 'top', offset: [0, -6] });
 
       marker.on('click', function () {
         selectEvent(ev);
@@ -947,9 +959,62 @@
     });
   }
 
+  function stopWaveAnimation() {
+    if (waveAnimRaf !== null) {
+      cancelAnimationFrame(waveAnimRaf);
+      waveAnimRaf = null;
+    }
+    waveRings = [];
+  }
+
+  function startWaveAnimation(activeEvent) {
+    stopWaveAnimation();
+    if (!waveLayer || !activeEvent || !state.showWaves) return;
+
+    var color = getMagnitudeColor(activeEvent.category);
+    var maxRadiusM = Math.max(45000, Math.min(260000, activeEvent.magnitude * 32000));
+    var reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    var count = 3;
+    var periodMs = 2400;
+
+    for (var i = 0; i < count; i++) {
+      var circle = L.circle([activeEvent.latitude, activeEvent.longitude], {
+        radius: reduced ? maxRadiusM * (0.35 + i * 0.25) : 1000,
+        color: color,
+        weight: 2,
+        opacity: reduced ? 0.45 : 0.85,
+        fill: false,
+        interactive: false
+      }).addTo(waveLayer);
+      waveRings.push({ layer: circle, phase: i / count });
+    }
+
+    if (reduced) return;
+
+    var startTs = performance.now();
+    var tick = function (now) {
+      if (!state.showWaves || !waveLayer || !map || !map.hasLayer(waveLayer)) {
+        stopWaveAnimation();
+        return;
+      }
+      var elapsed = (now - startTs) % periodMs;
+      var baseT = elapsed / periodMs;
+      for (var j = 0; j < waveRings.length; j++) {
+        var r = waveRings[j];
+        var t = (baseT + r.phase) % 1;
+        var eased = 1 - Math.pow(1 - t, 3);
+        r.layer.setRadius(Math.max(1000, maxRadiusM * (0.12 + 0.88 * eased)));
+        r.layer.setStyle({ opacity: Math.max(0, (1 - t) * 0.85) });
+      }
+      waveAnimRaf = requestAnimationFrame(tick);
+    };
+    waveAnimRaf = requestAnimationFrame(tick);
+  }
+
   function renderMapOverlay() {
     if (!overlayLayer) return;
     overlayLayer.clearLayers();
+    stopWaveAnimation();
     if (lineLayer) lineLayer.clearLayers();
     if (waveLayer) waveLayer.clearLayers();
 
@@ -963,21 +1028,19 @@
     }).bindTooltip(function () {
       var div = document.createElement('div');
       var t = document.createElement('div');
-      t.style.fontWeight = '600';
+      t.className = 'fw-semibold';
       t.textContent = DHAKA_STATION.name;
       div.appendChild(t);
       var c = document.createElement('div');
-      c.style.fontFamily = 'JetBrains Mono, monospace';
-      c.style.fontSize = '11px';
-      c.style.opacity = '0.8';
+      c.className = 'font-monospace small text-body-secondary';
       c.textContent = DHAKA_STATION.lat.toFixed(4) + '°N, ' + DHAKA_STATION.lon.toFixed(4) + '°E';
       div.appendChild(c);
       return div;
-    }, { className: 'obs-tooltip' }).addTo(overlayLayer);
+    }).addTo(overlayLayer);
 
     var activeEvent = getActiveEvent();
     if (!activeEvent) {
-      $('#event-readout').addClass('hidden');
+      $('#event-readout').addClass('d-none');
       return;
     }
 
@@ -995,28 +1058,7 @@
     }
 
     if (state.showWaves && waveLayer) {
-      var color = getMagnitudeColor(activeEvent.category);
-      var sizePx = Math.max(96, Math.min(260, activeEvent.magnitude * 34));
-      var wrap = document.createElement('div');
-      wrap.className = 'wave-wrap';
-      wrap.style.width = sizePx + 'px';
-      wrap.style.height = sizePx + 'px';
-      ['', 'seismic-wave-delay-1', 'seismic-wave-delay-2'].forEach(function (delayCls) {
-        var ring = document.createElement('span');
-        ring.className = ('seismic-wave-ring ' + delayCls).trim();
-        ring.style.border = '2px solid ' + color;
-        wrap.appendChild(ring);
-      });
-      L.marker([activeEvent.latitude, activeEvent.longitude], {
-        icon: L.divIcon({
-          html: wrap,
-          className: 'wave-icon-empty',
-          iconSize: [sizePx, sizePx],
-          iconAnchor: [sizePx / 2, sizePx / 2]
-        }),
-        interactive: false,
-        zIndexOffset: -50
-      }).addTo(waveLayer);
+      startWaveAnimation(activeEvent);
     }
 
     // Update top-right readout card
@@ -1034,7 +1076,7 @@
       }
     }
 
-    $('#event-readout').removeClass('hidden');
+    $('#event-readout').removeClass('d-none');
     $('#readout-mag').text('M' + activeEvent.magnitude.toFixed(1)).css('color', getMagnitudeColor(activeEvent.category));
     $('#readout-cat').text(activeEvent.category);
     $('#readout-loc').text(activeEvent.location);
@@ -1043,7 +1085,7 @@
     $meta.append($('<div>').text(activeEvent.dateTimeBst + ' BST'));
     $meta.append($('<div>').text(activeEvent.latitude.toFixed(2) + '°N, ' + activeEvent.longitude.toFixed(2) + '°E · ' + activeEvent.distanceKm + ' km ' + activeEvent.direction));
     var $felt = $('<div>').text('Est. felt upazilas (MMI ≥ III): ');
-    $felt.append($('<strong>').text(String(feltCount)));
+    $felt.append($('<strong class="text-body">').text(String(feltCount)));
     if (strongestName) $felt.append(document.createTextNode(' · Peak: ' + strongestName));
     $meta.append($felt);
   }
@@ -1051,10 +1093,10 @@
   function renderUpazilaInspector() {
     var u = state.selectedUpazila;
     if (!u) {
-      $('#upazila-inspector').addClass('hidden');
+      $('#upazila-inspector').addClass('d-none');
       return;
     }
-    $('#upazila-inspector').removeClass('hidden');
+    $('#upazila-inspector').removeClass('d-none');
     $('#insp-name').text(u.name + ' Upazila');
     $('#insp-sub').text(u.division + ' Division · ' + u.pcod);
     var $stats = $('#insp-stats').empty();
@@ -1070,9 +1112,10 @@
 
   function renderLegend() {
     var $el = $('#map-legend').empty();
+    var $body = $('<div class="card-body p-2">');
     if (state.choroplethMode === 'impact') {
-      $el.append($('<div class="legend-title">').text('Estimated Felt Intensity (MMI)'));
-      var $items = $('<div class="legend-items">');
+      $body.append($('<div class="fw-semibold mb-1" style="font-size:0.72rem;">').text('Estimated Felt Intensity (MMI)'));
+      var $items = $('<div class="d-flex flex-wrap align-items-center gap-2">');
       var entries = [
         { label: 'I–II Faint', color: state.isDark ? '#38bdf8' : '#0ea5e9' },
         { label: 'III Weak', color: '#eab308' },
@@ -1082,24 +1125,25 @@
         { label: 'VII+ Severe', color: '#991b1b' }
       ];
       entries.forEach(function (item) {
-        var $it = $('<span class="legend-item">');
-        $it.append($('<span class="legend-swatch">').css('background-color', item.color));
+        var $it = $('<span class="d-inline-flex align-items-center gap-1 text-body-secondary text-nowrap" style="font-size:0.7rem;">');
+        $it.append($('<span class="d-inline-block rounded-1" style="width:10px;height:10px;">').css('background-color', item.color));
         $it.append(document.createTextNode(item.label));
         $items.append($it);
       });
-      $el.append($items);
+      $body.append($items);
     } else {
-      $el.append($('<div class="legend-title">').text('Cumulative Felt Events (MMI ≥ III)'));
-      var $ramp = $('<div class="legend-ramp">');
-      $ramp.append($('<span class="mono">').text('0'));
-      var $bar = $('<div class="legend-bar">');
+      $body.append($('<div class="fw-semibold mb-1" style="font-size:0.72rem;">').text('Cumulative Felt Events (MMI ≥ III)'));
+      var $ramp = $('<div class="d-flex align-items-center gap-2" style="font-size:0.7rem;">');
+      $ramp.append($('<span class="font-monospace">').text('0'));
+      var $bar = $('<div class="d-flex rounded-1 overflow-hidden" style="width:132px;height:10px;">');
       [state.isDark ? '#1e3a5f' : '#bae6fd', '#38bdf8', '#f59e0b', '#ea580c', '#dc2626', '#991b1b'].forEach(function (c) {
-        $bar.append($('<span>').css('background-color', c));
+        $bar.append($('<span class="flex-fill">').css('background-color', c));
       });
       $ramp.append($bar);
-      $ramp.append($('<span class="mono">').text(String(state.maxCumulativeCount)));
-      $el.append($ramp);
+      $ramp.append($('<span class="font-monospace">').text(String(state.maxCumulativeCount)));
+      $body.append($ramp);
     }
+    $el.append($body);
   }
 
   // ---------------------------------------------------------------------------
@@ -1188,34 +1232,20 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Chart.js Interactive Visualizations
+  // HighchartsJS Interactive Visualizations
   // ---------------------------------------------------------------------------
-  var refLinePlugin = {
-    id: 'm5ReferenceLine',
-    afterDraw: function (chart) {
-      if (chart.canvas.id !== 'chart-trend') return;
-      var yScale = chart.scales.y;
-      if (!yScale) return;
-      var y = yScale.getPixelForValue(5);
-      var ctx = chart.ctx;
-      ctx.save();
-      ctx.beginPath();
-      ctx.setLineDash([4, 4]);
-      ctx.strokeStyle = 'rgba(234, 88, 12, 0.55)';
-      ctx.lineWidth = 1;
-      ctx.moveTo(chart.chartArea.left, y);
-      ctx.lineTo(chart.chartArea.right, y);
-      ctx.stroke();
-      ctx.setLineDash([]);
-      ctx.fillStyle = state.isDark ? '#fb923c' : '#c2410c';
-      ctx.font = '10px "JetBrains Mono", monospace';
-      ctx.textAlign = 'right';
-      ctx.fillText('Moderate M5.0', chart.chartArea.right - 4, y - 4);
-      ctx.restore();
-    }
-  };
+  function escapeHtml(raw) {
+    return String(raw === undefined || raw === null ? '' : raw)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
 
   function renderCharts() {
+    if (typeof Highcharts === 'undefined') return;
+
     var gridColor = state.isDark ? '#1e293b' : '#e2e8f0';
     var tickColor = state.isDark ? '#94a3b8' : '#64748b';
     var tooltipBg = state.isDark ? '#0f172a' : '#ffffff';
@@ -1263,99 +1293,129 @@
       'Window: ' + windowLabel + ' · ' + sliced.length + ' events · Peak M' + maxM.toFixed(1) + ' · Mean M' + avgM.toFixed(2) +
       (state.trendRange === '30d' ? ' (anchored to latest BMD bulletin)' : '')
     );
-    $('#btn-expand-90d').toggleClass('hidden', !(state.trendRange === '30d' && sliced.length <= 3));
-    $('#trend-empty').toggleClass('hidden', trendPoints.length > 0);
+    $('#btn-expand-90d').toggleClass('d-none', !(state.trendRange === '30d' && sliced.length <= 3));
+    $('#trend-empty').toggleClass('d-none', trendPoints.length > 0);
 
-    if (trendChart) trendChart.destroy();
+    if (trendChart) {
+      trendChart.destroy();
+      trendChart = null;
+    }
     if (!trendPoints.length) return;
 
-    var ctx = document.getElementById('chart-trend').getContext('2d');
-    trendChart = new Chart(ctx, {
-      data: {
-        labels: trendPoints.map(function (p) { return p.label; }),
-        datasets: [
-          {
-            type: 'bar',
-            label: 'Magnitude',
-            data: trendPoints.map(function (p) { return p.magnitude; }),
-            backgroundColor: trendPoints.map(function (p) { return getMagnitudeColor(p.event.category); }),
-            borderRadius: 3,
-            maxBarThickness: state.trendRange === '30d' ? 30 : (state.trendRange === '90d' ? 18 : 8),
-            order: 2
-          },
-          {
-            type: 'line',
-            label: '3-event rolling mean',
-            data: trendPoints.map(function (p) { return p.movingAvg; }),
-            borderColor: accentLine,
-            backgroundColor: accentLine,
-            borderWidth: 2,
-            tension: 0.25,
-            pointRadius: trendPoints.length <= 25 ? 3 : 0,
-            pointHoverRadius: 5,
-            order: 1
-          }
-        ]
+    trendChart = Highcharts.chart('chart-trend', {
+      chart: {
+        height: 300,
+        backgroundColor: 'transparent',
+        style: { fontFamily: 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif' },
+        spacing: [14, 12, 8, 6],
+        animation: { duration: 300 }
       },
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        interaction: { mode: 'index', intersect: false },
-        onClick: function (_evt, elements) {
-          if (elements && elements.length > 0) {
-            var pt = trendPoints[elements[0].index];
-            if (pt && pt.event) openDetailModal(pt.event);
-          }
+      title: { text: null },
+      credits: { enabled: false },
+      legend: { enabled: false },
+      xAxis: {
+        categories: trendPoints.map(function (p) { return p.label; }),
+        lineColor: gridColor,
+        tickColor: gridColor,
+        crosshair: { width: 1, color: tooltipBorder, dashStyle: 'ShortDash' },
+        labels: {
+          style: { color: tickColor, fontFamily: '"JetBrains Mono", monospace', fontSize: '10px' },
+          autoRotation: [-45]
+        }
+      },
+      yAxis: {
+        min: 2,
+        max: 8,
+        title: { text: null },
+        gridLineColor: gridColor,
+        gridLineDashStyle: 'Dash',
+        labels: {
+          style: { color: tickColor, fontFamily: '"JetBrains Mono", monospace', fontSize: '11px' },
+          formatter: function () { return 'M' + this.value; }
         },
-        plugins: {
-          legend: { display: false },
-          tooltip: {
-            backgroundColor: tooltipBg,
-            borderColor: tooltipBorder,
-            borderWidth: 1,
-            titleColor: tooltipText,
-            bodyColor: tickColor,
-            padding: 10,
-            callbacks: {
-              title: function (items) {
-                var pt = trendPoints[items[0].dataIndex];
-                return 'M' + pt.event.magnitude.toFixed(1) + ' · ' + pt.event.category;
-              },
-              label: function (item) {
-                var pt = trendPoints[item.dataIndex];
-                if (item.datasetIndex === 0) return pt.event.location;
-                return '3-event mean: M' + pt.movingAvg.toFixed(2);
-              },
-              afterBody: function (items) {
-                var pt = trendPoints[items[0].dataIndex];
-                return [
-                  pt.event.dateTimeBst + ' BST · ' + pt.event.distanceKm + ' km ' + pt.event.direction,
-                  'Click point for depth analysis'
-                ];
+        plotLines: [{
+          value: 5,
+          color: 'rgba(234, 88, 12, 0.6)',
+          width: 1,
+          dashStyle: 'Dash',
+          zIndex: 4,
+          label: {
+            text: 'Moderate M5.0',
+            align: 'right',
+            x: -6,
+            y: -5,
+            style: {
+              color: state.isDark ? '#fb923c' : '#c2410c',
+              fontFamily: '"JetBrains Mono", monospace',
+              fontSize: '10px'
+            }
+          }
+        }]
+      },
+      tooltip: {
+        shared: true,
+        useHTML: true,
+        backgroundColor: tooltipBg,
+        borderColor: tooltipBorder,
+        borderRadius: 6,
+        shadow: false,
+        formatter: function () {
+          var idx = (this.points && this.points[0]) ? this.points[0].point.index : this.point.index;
+          var pt = trendPoints[idx];
+          if (!pt) return '';
+          var c = getMagnitudeColor(pt.event.category);
+          return '<div style="font-size:12px;line-height:1.45;color:' + tooltipText + ';">' +
+            '<div style="font-family:JetBrains Mono,monospace;font-weight:700;color:' + c + ';">M' + pt.event.magnitude.toFixed(1) + ' · ' + escapeHtml(pt.event.category) + '</div>' +
+            '<div style="font-weight:600;margin-top:2px;">' + escapeHtml(pt.event.location) + '</div>' +
+            '<div style="font-family:JetBrains Mono,monospace;font-size:11px;color:' + tickColor + ';">' + escapeHtml(pt.event.dateTimeBst) + ' BST</div>' +
+            '<div style="font-family:JetBrains Mono,monospace;font-size:11px;color:' + tickColor + ';">3-event mean: M' + pt.movingAvg.toFixed(2) + ' · ' + pt.event.distanceKm + ' km ' + escapeHtml(pt.event.direction) + '</div>' +
+            '<div style="font-size:10px;opacity:0.65;margin-top:2px;">Click point for depth analysis</div>' +
+            '</div>';
+        }
+      },
+      plotOptions: {
+        series: {
+          cursor: 'pointer',
+          point: {
+            events: {
+              click: function () {
+                var pt = trendPoints[this.index];
+                if (pt && pt.event) openDetailModal(pt.event);
               }
             }
           }
         },
-        scales: {
-          x: {
-            grid: { display: false },
-            ticks: { color: tickColor, font: { family: 'JetBrains Mono', size: 11 }, maxTicksLimit: 12 },
-            border: { color: gridColor }
-          },
-          y: {
-            min: 2,
-            max: 8,
-            grid: { color: gridColor },
-            border: { display: false },
-            ticks: {
-              color: tickColor,
-              font: { family: 'JetBrains Mono', size: 11 },
-              callback: function (v) { return 'M' + v; }
-            }
+        column: {
+          borderWidth: 0,
+          borderRadius: 3,
+          maxPointWidth: state.trendRange === '30d' ? 30 : (state.trendRange === '90d' ? 18 : 9),
+          groupPadding: 0.14,
+          pointPadding: 0.05
+        },
+        spline: {
+          lineWidth: 2,
+          marker: {
+            enabled: trendPoints.length <= 25,
+            radius: 3.5,
+            states: { hover: { enabled: true, radius: 5.5 } }
           }
         }
       },
-      plugins: [refLinePlugin]
+      series: [
+        {
+          type: 'column',
+          name: 'Magnitude',
+          data: trendPoints.map(function (p) {
+            return { y: p.magnitude, color: getMagnitudeColor(p.event.category) };
+          })
+        },
+        {
+          type: 'spline',
+          name: '3-event rolling mean',
+          color: accentLine,
+          data: trendPoints.map(function (p) { return p.movingAvg; })
+        }
+      ]
     });
   }
 
@@ -1373,76 +1433,92 @@
     });
     var rows = Array.from(mapMonth.values()).sort(function (a, b) { return a.month.localeCompare(b.month); });
 
-    if (monthlyChart) monthlyChart.destroy();
-    var ctx = document.getElementById('chart-monthly').getContext('2d');
-    monthlyChart = new Chart(ctx, {
-      data: {
-        labels: rows.map(function (r) { return r.month; }),
-        datasets: [
-          {
-            type: 'bar',
-            label: 'Events',
-            yAxisID: 'yCount',
-            data: rows.map(function (r) { return r.count; }),
-            backgroundColor: state.isDark ? '#334155' : '#cbd5e1',
-            borderRadius: 2
-          },
-          {
-            type: 'line',
-            label: 'Peak magnitude',
-            yAxisID: 'yMag',
-            data: rows.map(function (r) { return r.maxMag; }),
-            borderColor: '#ea580c',
-            backgroundColor: '#ea580c',
-            borderWidth: 1.8,
-            tension: 0.25,
-            pointRadius: 0,
-            pointHoverRadius: 4
-          }
-        ]
+    if (monthlyChart) {
+      monthlyChart.destroy();
+      monthlyChart = null;
+    }
+
+    monthlyChart = Highcharts.chart('chart-monthly', {
+      chart: {
+        height: 260,
+        backgroundColor: 'transparent',
+        style: { fontFamily: 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif' },
+        spacing: [10, 6, 8, 4],
+        animation: { duration: 280 }
       },
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        interaction: { mode: 'index', intersect: false },
-        plugins: {
-          legend: { display: false },
-          tooltip: {
-            backgroundColor: tooltipBg,
-            borderColor: tooltipBorder,
-            borderWidth: 1,
-            titleColor: tooltipText,
-            bodyColor: tickColor,
-            padding: 10
-          }
+      title: { text: null },
+      credits: { enabled: false },
+      legend: { enabled: false },
+      xAxis: {
+        categories: rows.map(function (r) { return r.month; }),
+        lineColor: gridColor,
+        tickColor: gridColor,
+        labels: {
+          style: { color: tickColor, fontFamily: '"JetBrains Mono", monospace', fontSize: '10px' },
+          step: Math.max(1, Math.ceil(rows.length / 8))
+        }
+      },
+      yAxis: [
+        {
+          title: { text: null },
+          allowDecimals: false,
+          min: 0,
+          gridLineColor: gridColor,
+          gridLineDashStyle: 'Dash',
+          labels: { style: { color: tickColor, fontFamily: '"JetBrains Mono", monospace', fontSize: '11px' } }
         },
-        scales: {
-          x: {
-            grid: { display: false },
-            ticks: { color: tickColor, font: { family: 'JetBrains Mono', size: 10 }, maxTicksLimit: 10 },
-            border: { color: gridColor }
-          },
-          yCount: {
-            position: 'left',
-            beginAtZero: true,
-            grid: { color: gridColor },
-            border: { display: false },
-            ticks: { color: tickColor, precision: 0, font: { family: 'JetBrains Mono', size: 11 } }
-          },
-          yMag: {
-            position: 'right',
-            min: 2,
-            max: 8,
-            grid: { display: false },
-            border: { display: false },
-            ticks: {
-              color: tickColor,
-              font: { family: 'JetBrains Mono', size: 11 },
-              callback: function (v) { return 'M' + v; }
-            }
+        {
+          title: { text: null },
+          opposite: true,
+          min: 2,
+          max: 8,
+          gridLineWidth: 0,
+          labels: {
+            style: { color: tickColor, fontFamily: '"JetBrains Mono", monospace', fontSize: '11px' },
+            formatter: function () { return 'M' + this.value; }
           }
         }
-      }
+      ],
+      tooltip: {
+        shared: true,
+        useHTML: true,
+        backgroundColor: tooltipBg,
+        borderColor: tooltipBorder,
+        borderRadius: 6,
+        shadow: false,
+        formatter: function () {
+          var idx = (this.points && this.points[0]) ? this.points[0].point.index : 0;
+          var r = rows[idx];
+          if (!r) return '';
+          var mean = (r.sumMag / r.count).toFixed(2);
+          return '<div style="font-family:JetBrains Mono,monospace;font-size:11px;line-height:1.5;color:' + tooltipText + ';">' +
+            '<div style="font-weight:700;">' + escapeHtml(r.month) + '</div>' +
+            '<div style="color:' + tickColor + ';">Events: ' + r.count + '</div>' +
+            '<div style="color:#ea580c;">Peak: M' + r.maxMag.toFixed(1) + '</div>' +
+            '<div style="color:' + tickColor + ';">Mean: M' + mean + '</div>' +
+            '</div>';
+        }
+      },
+      plotOptions: {
+        column: { borderWidth: 0, borderRadius: 2, groupPadding: 0.12 },
+        spline: { lineWidth: 1.8, marker: { enabled: false, states: { hover: { enabled: true, radius: 4 } } } }
+      },
+      series: [
+        {
+          type: 'column',
+          name: 'Events',
+          yAxis: 0,
+          color: state.isDark ? '#334155' : '#cbd5e1',
+          data: rows.map(function (r) { return r.count; })
+        },
+        {
+          type: 'spline',
+          name: 'Peak magnitude',
+          yAxis: 1,
+          color: '#ea580c',
+          data: rows.map(function (r) { return r.maxMag; })
+        }
+      ]
     });
   }
 
@@ -1455,7 +1531,7 @@
       order.forEach(function (k) { counts[k] = 0; });
       state.filteredEvents.forEach(function (ev) { counts[ev.category] = (counts[ev.category] || 0) + 1; });
       data = order.map(function (name) {
-        return { name: name, count: counts[name], color: getMagnitudeColor(name) };
+        return { name: name, y: counts[name], color: getMagnitudeColor(name) };
       });
     } else {
       $('#breakdown-sub').text('Distribution by country or regional tectonic source');
@@ -1467,59 +1543,63 @@
       data = Array.from(regMap.entries())
         .sort(function (a, b) { return b[1] - a[1]; })
         .map(function (entry, idx) {
-          return { name: entry[0], count: entry[1], color: palette[idx % palette.length] };
+          return { name: entry[0], y: entry[1], color: palette[idx % palette.length] };
         });
     }
 
-    if (breakdownChart) breakdownChart.destroy();
-    var ctx = document.getElementById('chart-breakdown').getContext('2d');
-    breakdownChart = new Chart(ctx, {
-      type: 'bar',
-      data: {
-        labels: data.map(function (d) { return d.name; }),
-        datasets: [{
-          data: data.map(function (d) { return d.count; }),
-          backgroundColor: data.map(function (d) { return d.color; }),
-          borderRadius: 3,
-          barThickness: 20
-        }]
+    if (breakdownChart) {
+      breakdownChart.destroy();
+      breakdownChart = null;
+    }
+
+    breakdownChart = Highcharts.chart('chart-breakdown', {
+      chart: {
+        height: 260,
+        type: 'bar',
+        backgroundColor: 'transparent',
+        style: { fontFamily: 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif' },
+        spacing: [8, 16, 8, 4],
+        animation: { duration: 280 }
       },
-      options: {
-        indexAxis: 'y',
-        responsive: true,
-        maintainAspectRatio: false,
-        plugins: {
-          legend: { display: false },
-          tooltip: {
-            backgroundColor: tooltipBg,
-            borderColor: tooltipBorder,
-            borderWidth: 1,
-            titleColor: tooltipText,
-            bodyColor: tickColor,
-            padding: 8,
-            callbacks: {
-              label: function (item) {
-                var val = item.raw || 0;
-                var pct = state.filteredEvents.length ? ((val / state.filteredEvents.length) * 100).toFixed(1) : '0.0';
-                return val + ' events (' + pct + '%)';
-              }
-            }
-          }
-        },
-        scales: {
-          x: {
-            beginAtZero: true,
-            grid: { color: gridColor },
-            border: { color: gridColor },
-            ticks: { color: tickColor, precision: 0, font: { family: 'JetBrains Mono', size: 11 } }
-          },
-          y: {
-            grid: { display: false },
-            border: { display: false },
-            ticks: { color: state.isDark ? '#cbd5e1' : '#334155', font: { size: 12 } }
-          }
+      title: { text: null },
+      credits: { enabled: false },
+      legend: { enabled: false },
+      xAxis: {
+        categories: data.map(function (d) { return d.name; }),
+        lineWidth: 0,
+        tickWidth: 0,
+        labels: { style: { color: state.isDark ? '#cbd5e1' : '#334155', fontSize: '12px' } }
+      },
+      yAxis: {
+        min: 0,
+        allowDecimals: false,
+        title: { text: null },
+        gridLineColor: gridColor,
+        gridLineDashStyle: 'Dash',
+        labels: { style: { color: tickColor, fontFamily: '"JetBrains Mono", monospace', fontSize: '11px' } }
+      },
+      tooltip: {
+        useHTML: true,
+        backgroundColor: tooltipBg,
+        borderColor: tooltipBorder,
+        borderRadius: 6,
+        shadow: false,
+        formatter: function () {
+          var val = this.y || 0;
+          var pct = state.filteredEvents.length ? ((val / state.filteredEvents.length) * 100).toFixed(1) : '0.0';
+          return '<div style="font-family:JetBrains Mono,monospace;font-size:11px;color:' + tooltipText + ';">' +
+            '<div style="font-weight:700;">' + escapeHtml(this.key) + '</div>' +
+            '<div style="color:' + tickColor + ';">' + val + ' events (' + pct + '%)</div>' +
+            '</div>';
         }
-      }
+      },
+      plotOptions: {
+        bar: { borderWidth: 0, borderRadius: 3, pointWidth: 18 }
+      },
+      series: [{
+        name: 'Events',
+        data: data
+      }]
     });
   }
 
@@ -1551,37 +1631,37 @@
 
     var $tbody = $('#table-body').empty();
     if (!rows.length) {
-      $tbody.append($('<tr>').append($('<td colspan="7" class="cell-empty">').text('No earthquakes match the active search or filters.')));
+      $tbody.append($('<tr>').append($('<td colspan="7" class="text-center py-5 text-body-secondary">').text('No earthquakes match the active search or filters.')));
       return;
     }
 
     rows.forEach(function (ev) {
       var color = getMagnitudeColor(ev.category);
-      var $tr = $('<tr>').toggleClass('row-active', ev.id === state.activeEventId);
+      var $tr = $('<tr>').css('cursor', 'pointer').toggleClass('table-active', ev.id === state.activeEventId);
       $tr.on('click', function () { openDetailModal(ev); });
 
-      $tr.append($('<td class="mono" style="font-size:12px;white-space:nowrap;">').text(ev.dateTimeBst));
-      $tr.append($('<td class="align-right mono" style="font-weight:600;white-space:nowrap;">').css('color', color).text(ev.magnitude.toFixed(1)));
+      $tr.append($('<td class="font-monospace text-nowrap">').text(ev.dateTimeBst));
+      $tr.append($('<td class="text-end font-monospace fw-semibold text-nowrap">').css('color', color).text(ev.magnitude.toFixed(1)));
 
       var $locTd = $('<td>');
-      $locTd.append($('<div class="cell-loc">').text(ev.location));
-      $locTd.append($('<div class="cell-sub">').text(ev.regionGroup + ' · ID ' + ev.id));
+      $locTd.append($('<div class="fw-medium text-truncate" style="max-width:280px;">').text(ev.location));
+      $locTd.append($('<div class="text-body-secondary" style="font-size:0.72rem;">').text(ev.regionGroup + ' · ID ' + ev.id));
       $tr.append($locTd);
 
-      $tr.append($('<td class="mono" style="font-size:12px;color:var(--text-soft);white-space:nowrap;">').text(ev.latitude.toFixed(2) + '°N, ' + ev.longitude.toFixed(2) + '°E'));
+      $tr.append($('<td class="font-monospace text-body-secondary text-nowrap">').text(ev.latitude.toFixed(2) + '°N, ' + ev.longitude.toFixed(2) + '°E'));
 
-      var $distTd = $('<td class="align-right mono" style="font-size:12px;white-space:nowrap;">').text(ev.distanceKm + ' km ');
-      $distTd.append($('<span style="color:var(--text-soft);">').text(ev.direction));
+      var $distTd = $('<td class="text-end font-monospace text-nowrap">').text(ev.distanceKm + ' km ');
+      $distTd.append($('<span class="text-body-secondary">').text(ev.direction));
       $tr.append($distTd);
 
-      $tr.append($('<td style="font-size:12px;font-weight:600;white-space:nowrap;">').css('color', color).text(ev.category));
+      $tr.append($('<td class="fw-semibold text-nowrap">').css('color', color).text(ev.category));
 
-      var $btn = $('<button type="button" class="btn btn-sm">').text('Locate');
+      var $btn = $('<button type="button" class="btn btn-outline-secondary btn-sm">').text('Locate');
       $btn.on('click', function (e) {
         e.stopPropagation();
         locateOnMap(ev);
       });
-      $tr.append($('<td class="align-right" style="white-space:nowrap;">').append($btn));
+      $tr.append($('<td class="text-end text-nowrap">').append($btn));
 
       $tbody.append($tr);
     });
@@ -1601,6 +1681,8 @@
     var ns = 'http://www.w3.org/2000/svg';
     var svg = document.createElementNS(ns, 'svg');
     svg.setAttribute('viewBox', '0 0 640 190');
+    svg.setAttribute('class', 'd-block w-100');
+    svg.setAttribute('style', 'height:175px;');
     svg.setAttribute('role', 'img');
     svg.setAttribute('aria-label', 'Geological focal depth cross section');
 
@@ -1649,7 +1731,7 @@
   function renderModalUpazilas(ev, depthKm) {
     var $tbody = $('#modal-upazila-body').empty();
     if (!state.upazilaCentroids.length) {
-      $tbody.append($('<tr>').append($('<td colspan="5" style="text-align:center;color:var(--text-soft);">').text('Upazila boundaries still loading.')));
+      $tbody.append($('<tr>').append($('<td colspan="5" class="text-center text-body-secondary">').text('Upazila boundaries still loading.')));
       return;
     }
     var ranked = state.upazilaCentroids.map(function (u) {
@@ -1660,11 +1742,11 @@
     ranked.sort(function (a, b) { return a.dist - b.dist; });
     ranked.slice(0, 8).forEach(function (item) {
       var $tr = $('<tr>');
-      $tr.append($('<td style="font-weight:500;white-space:nowrap;">').text(item.u.name));
-      $tr.append($('<td style="color:var(--text-soft);white-space:nowrap;">').text(item.u.division));
-      $tr.append($('<td class="mono" style="text-align:right;white-space:nowrap;">').text(Math.round(item.dist) + ' km'));
-      $tr.append($('<td class="mono" style="font-weight:600;white-space:nowrap;">').css('color', item.mmi.color).text(item.mmi.roman + ' · ' + item.mmi.label));
-      $tr.append($('<td style="color:var(--text-soft);">').text(item.mmi.shaking));
+      $tr.append($('<td class="fw-medium text-nowrap">').text(item.u.name));
+      $tr.append($('<td class="text-body-secondary text-nowrap">').text(item.u.division));
+      $tr.append($('<td class="font-monospace text-end text-nowrap">').text(Math.round(item.dist) + ' km'));
+      $tr.append($('<td class="font-monospace fw-semibold text-nowrap">').css('color', item.mmi.color).text(item.mmi.roman + ' · ' + item.mmi.label));
+      $tr.append($('<td class="text-body-secondary">').text(item.mmi.shaking));
       $tbody.append($tr);
     });
   }
@@ -1687,7 +1769,7 @@
     $('#modal-energy-j').text(formatJoulesScientific(ev.energyJoules));
     $('#modal-depth').text('…');
     $('#modal-depth-source').text('Checking USGS…');
-    $('#modal-usgs-link').addClass('hidden').removeAttr('href');
+    $('#modal-usgs-link').addClass('d-none').removeAttr('href');
 
     var renderDepthState = function (depthKm, matched, res) {
       var dInfo = classifyDepth(depthKm);
@@ -1705,7 +1787,7 @@
         var safeUrl = isSafeUsgsUrl(res.url);
         if (safeUrl) {
           $('#modal-usgs-label').text('USGS Record (' + (res.usgsId || 'view') + ')');
-          $('#modal-usgs-link').attr('href', safeUrl).removeClass('hidden');
+          $('#modal-usgs-link').attr('href', safeUrl).removeClass('d-none');
         }
       } else {
         $('#modal-depth-note').text(dInfo.desc + ' BMD’s public bulletin feed does not publish focal depth directly; no matching global USGS event was found within ±30 min, so a regional tectonic depth (' + ev.estimatedDepthKm + ' km) is used for attenuation modeling.');
@@ -1716,13 +1798,70 @@
     renderDepthState(ev.estimatedDepthKm, false, null);
 
     var $officer = $('#modal-officer').empty().text('Reported by ');
-    $officer.append($('<strong>').text(ev.dfoName));
+    $officer.append($('<strong class="text-body">').text(ev.dfoName));
     $officer.append(document.createTextNode(' (' + ev.dfoDesignation + ')'));
     var rawNote = (ev.rawCategory && ev.rawCategory.toLowerCase() !== ev.category.toLowerCase())
       ? ' · Raw BMD label: "' + ev.rawCategory + '"' : '';
     $('#modal-report-meta').text('Bulletin time: ' + ev.reportTime + ' · Uploaded: ' + ev.timeUp + rawNote);
 
-    $('#detail-modal').removeClass('hidden');
+    if (detailModalInstance) {
+      detailModalInstance.show();
+    } else if (typeof bootstrap !== 'undefined' && bootstrap.Modal) {
+      detailModalInstance = bootstrap.Modal.getOrCreateInstance(document.getElementById('detail-modal'));
+      detailModalInstance.show();
+    }
+
+    var isFileMode = window.location.protocol === 'file:';
+
+    var fetchUsgsDirect = function () {
+      var startIso = new Date(ev.timestampMs - 45 * 60 * 1000).toISOString();
+      var endIso = new Date(ev.timestampMs + 45 * 60 * 1000).toISOString();
+      var params = {
+        format: 'geojson',
+        starttime: startIso,
+        endtime: endIso,
+        minlatitude: Math.max(-90, ev.latitude - 2.0),
+        maxlatitude: Math.min(90, ev.latitude + 2.0),
+        minlongitude: Math.max(-180, ev.longitude - 2.0),
+        maxlongitude: Math.min(180, ev.longitude + 2.0),
+        minmagnitude: Math.max(0, ev.magnitude - 1.5)
+      };
+      $.getJSON('https://earthquake.usgs.gov/fdsnws/event/1/query', params).done(function (payload) {
+        if (token !== depthRequestToken || !state.modalEvent || state.modalEvent.id !== ev.id) return;
+        var features = (payload && Array.isArray(payload.features)) ? payload.features : [];
+        var best = null;
+        var bestScore = Infinity;
+        features.forEach(function (f) {
+          var coords = f.geometry && f.geometry.coordinates;
+          var ft = f.properties && f.properties.time;
+          if (!coords || coords.length < 3 || typeof ft !== 'number') return;
+          var distKm = haversineKm(ev.latitude, ev.longitude, coords[1], coords[0]);
+          var timeDiffMin = Math.abs(ft - ev.timestampMs) / 60000;
+          var magDiff = Math.abs(((f.properties && f.properties.mag) || ev.magnitude) - ev.magnitude);
+          var score = distKm + timeDiffMin * 6 + magDiff * 35;
+          if (distKm <= 160 && timeDiffMin <= 30 && score < bestScore) {
+            bestScore = score;
+            best = f;
+          }
+        });
+        if (best && best.geometry && best.geometry.coordinates) {
+          renderDepthState(Number(best.geometry.coordinates[2].toFixed(1)), true, {
+            matched: true,
+            usgsId: best.id || null,
+            url: best.properties && best.properties.url,
+            feltReports: best.properties && best.properties.felt,
+            stations: best.properties && best.properties.nst,
+            azimuthalGap: best.properties && best.properties.gap,
+            offsetKm: Number(haversineKm(ev.latitude, ev.longitude, best.geometry.coordinates[1], best.geometry.coordinates[0]).toFixed(1))
+          });
+        }
+      });
+    };
+
+    if (isFileMode) {
+      fetchUsgsDirect();
+      return;
+    }
 
     $.getJSON('/api/event-depth', {
       lat: ev.latitude,
@@ -1734,12 +1873,15 @@
       if (res && res.matched && typeof res.depthKm === 'number') {
         renderDepthState(res.depthKm, true, res);
       }
+    }).fail(function () {
+      if (token !== depthRequestToken || !state.modalEvent || state.modalEvent.id !== ev.id) return;
+      fetchUsgsDirect();
     });
   }
 
   function closeDetailModal() {
     state.modalEvent = null;
-    $('#detail-modal').addClass('hidden');
+    if (detailModalInstance) detailModalInstance.hide();
   }
 
   // ---------------------------------------------------------------------------
@@ -1775,58 +1917,111 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Data Fetching
+  // Data Fetching (Supports Express /api proxy, static hosting, & local file://)
   // ---------------------------------------------------------------------------
+  function applyEarthquakeData(raw, fetchedAt) {
+    state.allEvents = normalizeBmdEvents(Array.isArray(raw) ? raw : []);
+    state.fetchedAt = fetchedAt || new Date().toISOString();
+    if (state.allEvents.length > 0) {
+      if (!state.activeEventId) state.activeEventId = state.allEvents[0].id;
+      state.playbackIndex = state.allEvents.length - 1;
+    }
+    $('#kpi-loading').addClass('d-none');
+    $('#kpi-grid').removeClass('d-none');
+    recomputeAllAndRender();
+  }
+
+  function applyUpazilaData(geo) {
+    if (!geo || !Array.isArray(geo.features)) return false;
+    state.upazilas = geo;
+    state.upazilaCentroids = extractUpazilaCentroids(geo);
+    state.centroidMap = new Map();
+    state.upazilaCentroids.forEach(function (c) { state.centroidMap.set(c.pcod, c); });
+    $('#upazila-count-label').text(state.upazilaCentroids.length + ' Bangladesh upazilas');
+    $('#footer-source').text('Upazila boundaries: DLS GeoJSON (' + state.upazilaCentroids.length + ' features) · Depth cross-check: USGS ComCat');
+    recomputeCumulativeCounts();
+    refreshMapView();
+    return true;
+  }
+
+  function fetchBmdDirectOrFallback() {
+    var directUrl = 'https://mdass.bmd.gov.bd/siesdata/?v=' + Date.now();
+    $.getJSON(directUrl)
+      .done(function (raw) {
+        if (Array.isArray(raw) && raw.length > 0) {
+          applyEarthquakeData(raw, new Date().toISOString());
+        } else if (Array.isArray(window.__BMD_FALLBACK__)) {
+          applyEarthquakeData(window.__BMD_FALLBACK__, new Date().toISOString());
+        } else {
+          $('#kpi-loading').addClass('d-none');
+          $('#error-text').text('Could not load seismic bulletins from BMD.');
+          $('#error-banner').removeClass('d-none');
+        }
+      })
+      .fail(function (xhr) {
+        if (Array.isArray(window.__BMD_FALLBACK__) && window.__BMD_FALLBACK__.length > 0) {
+          applyEarthquakeData(window.__BMD_FALLBACK__, null);
+        } else {
+          $('#kpi-loading').addClass('d-none');
+          var msg = (xhr && xhr.status) ? ('HTTP ' + xhr.status) : 'Network error';
+          $('#error-text').text('Could not load live seismic bulletins (' + msg + ').');
+          $('#error-banner').removeClass('d-none');
+        }
+      })
+      .always(function () {
+        $('#btn-refresh').prop('disabled', false);
+        $('#refresh-spinner').addClass('d-none');
+        $('#refresh-icon').removeClass('d-none');
+      });
+  }
+
   function loadEarthquakes(isManual) {
     if (isManual) {
       $('#btn-refresh').prop('disabled', true);
-      $('#refresh-icon').addClass('spin');
+      $('#refresh-spinner').removeClass('d-none');
+      $('#refresh-icon').addClass('d-none');
     } else {
-      $('#kpi-loading').removeClass('hidden');
-      $('#kpi-grid').addClass('hidden');
+      $('#kpi-loading').removeClass('d-none');
+      $('#kpi-grid').addClass('d-none');
     }
-    $('#error-banner').addClass('hidden');
+    $('#error-banner').addClass('d-none');
+
+    if (window.location.protocol === 'file:') {
+      fetchBmdDirectOrFallback();
+      return;
+    }
 
     $.getJSON('/api/earthquakes')
       .done(function (json) {
         var raw = Array.isArray(json && json.data) ? json.data : [];
-        state.allEvents = normalizeBmdEvents(raw);
-        state.fetchedAt = (json && json.fetchedAt) || new Date().toISOString();
-        if (state.allEvents.length > 0) {
-          if (!state.activeEventId) state.activeEventId = state.allEvents[0].id;
-          state.playbackIndex = state.allEvents.length - 1;
-        }
-        $('#kpi-loading').addClass('hidden');
-        $('#kpi-grid').removeClass('hidden');
-        recomputeAllAndRender();
-      })
-      .fail(function (xhr) {
-        $('#kpi-loading').addClass('hidden');
-        var msg = (xhr && xhr.status) ? ('HTTP ' + xhr.status) : 'Network error';
-        $('#error-text').text('Could not load live seismic bulletins (' + msg + ').');
-        $('#error-banner').removeClass('hidden');
-      })
-      .always(function () {
+        applyEarthquakeData(raw, (json && json.fetchedAt) || new Date().toISOString());
         $('#btn-refresh').prop('disabled', false);
-        $('#refresh-icon').removeClass('spin');
+        $('#refresh-spinner').addClass('d-none');
+        $('#refresh-icon').removeClass('d-none');
+      })
+      .fail(function () {
+        fetchBmdDirectOrFallback();
       });
   }
 
   function loadUpazilas() {
+    if (window.location.protocol === 'file:' && window.__UPAZILA_GEOJSON__) {
+      applyUpazilaData(window.__UPAZILA_GEOJSON__);
+      return;
+    }
+
     $.getJSON('/api/upazilas')
       .done(function (geo) {
-        if (!geo || !Array.isArray(geo.features)) return;
-        state.upazilas = geo;
-        state.upazilaCentroids = extractUpazilaCentroids(geo);
-        state.centroidMap = new Map();
-        state.upazilaCentroids.forEach(function (c) { state.centroidMap.set(c.pcod, c); });
-        $('#upazila-count-label').text(state.upazilaCentroids.length + ' Bangladesh upazilas');
-        $('#footer-source').text('Upazila boundaries: DLS GeoJSON (' + state.upazilaCentroids.length + ' features) · Depth cross-check: USGS ComCat');
-        recomputeCumulativeCounts();
-        refreshMapView();
+        if (!applyUpazilaData(geo) && window.__UPAZILA_GEOJSON__) {
+          applyUpazilaData(window.__UPAZILA_GEOJSON__);
+        }
       })
       .fail(function () {
-        $('#upazila-count-label').text('Boundaries unavailable');
+        if (window.__UPAZILA_GEOJSON__) {
+          applyUpazilaData(window.__UPAZILA_GEOJSON__);
+        } else {
+          $('#upazila-count-label').text('Boundaries unavailable');
+        }
       });
   }
 
@@ -2035,20 +2230,13 @@
       renderTable();
     });
 
-    $('#btn-modal-close').on('click', closeDetailModal);
-    $('#detail-modal').on('click', function (e) {
-      if (e.target === this) closeDetailModal();
+    $('#detail-modal').on('hidden.bs.modal', function () {
+      state.modalEvent = null;
     });
     $('#btn-modal-locate').on('click', function () {
       var ev = state.modalEvent;
       closeDetailModal();
       if (ev) locateOnMap(ev);
-    });
-
-    $(document).on('keydown', function (e) {
-      if (e.key === 'Escape' && !$('#detail-modal').hasClass('hidden')) {
-        closeDetailModal();
-      }
     });
   }
 
